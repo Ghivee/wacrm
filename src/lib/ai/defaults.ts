@@ -62,6 +62,17 @@ export function aiHandoffPatienceMs(): number {
   return envInt('AI_HANDOFF_PATIENCE_MIN', 30) * 60_000
 }
 
+/** Hard ceiling on AI auto-replies per account per rolling hour, so a spam
+ *  wave or a bot-to-bot loop cannot run up the model bill. Beyond it the
+ *  buyer gets the holding message and the thread is flagged for an admin.
+ *  `AI_MAX_REPLIES_PER_HOUR` (default 300; 0 disables the ceiling). */
+export function aiMaxRepliesPerHour(): number {
+  const raw = Number(process.env.AI_MAX_REPLIES_PER_HOUR)
+  return Number.isFinite(raw) && raw >= 0 && process.env.AI_MAX_REPLIES_PER_HOUR?.trim()
+    ? Math.floor(raw)
+    : 300
+}
+
 /** Whether the AI may answer human-owned threads that went quiet.
  *  `AI_REPLY_WHEN_ASSIGNED` (default on; set "false" to disable). */
 export function aiReplyWhenOwned(): boolean {

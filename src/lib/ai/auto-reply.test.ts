@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
     updates: [] as { payload: Record<string, unknown>; isNull: string[] }[],
     rpcCalls: [] as { name: string; args: unknown }[],
     latestInbound: [] as { message_id: string }[],
+    recentAiReplies: 0,
     latestOutbound: [] as { sender_type: string; ai_generated: boolean; created_at: string }[],
   },
 }))
@@ -44,6 +45,14 @@ vi.mock('./admin-client', () => ({
           in: () => chain,
           limit: () =>
             Promise.resolve({ data: h.state.autoResponders, error: null }),
+        }
+        return chain
+      }
+      if (table === 'ai_usage_log') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          gte: () => Promise.resolve({ count: h.state.recentAiReplies, error: null }),
         }
         return chain
       }
@@ -130,6 +139,7 @@ beforeEach(() => {
   }
   h.state.autoResponders = []
   h.state.latestOutbound = []
+  h.state.recentAiReplies = 0
   h.state.claim = true
   h.state.updatePayload = null
   h.state.updates = []
@@ -279,6 +289,30 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).toHaveBeenCalledTimes(1)
     expect(h.state.rpcCalls).toHaveLength(0)
     expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('stops calling the model once the account hits its hourly ceiling, but still answers the buyer', async () => {
+    process.env.AI_MAX_REPLIES_PER_HOUR = '5'
+    h.state.recentAiReplies = 5
+    try {
+      await dispatchInboundToAiReply(ARGS)
+    } finally {
+      delete process.env.AI_MAX_REPLIES_PER_HOUR
+    }
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+  })
+
+  it('keeps answering below the hourly ceiling', async () => {
+    process.env.AI_MAX_REPLIES_PER_HOUR = '5'
+    h.state.recentAiReplies = 4
+    try {
+      await dispatchInboundToAiReply(ARGS)
+    } finally {
+      delete process.env.AI_MAX_REPLIES_PER_HOUR
+    }
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
   })
 
   it('skips when there is nothing to reply to', async () => {
