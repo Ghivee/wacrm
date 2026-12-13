@@ -35,6 +35,19 @@ const SECURITY_HEADERS = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
   },
+  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+  {
+    // Enforced subset of the policy below: directives that cannot break
+    // a legitimate page (no plugins, no <base> hijack, no framing, forms
+    // only post back to this origin). The full policy stays report-only.
+    key: "Content-Security-Policy",
+    value: [
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; "),
+  },
   {
     key: "Content-Security-Policy-Report-Only",
     value: [

@@ -9,6 +9,7 @@ import { getT } from '@/lib/i18n/translate'
 import {
   aiDebounceMs,
   aiHandoffPatienceMs,
+  aiMaxRepliesPerHour,
   aiReplyWhenOwned,
 } from './defaults'
 import { isOpenNow, parseBusinessHours } from './hours'
@@ -117,8 +118,18 @@ export async function dispatchInboundToAiReply(
         return
       }
     }
+    const hourlyCeiling = aiMaxRepliesPerHour()
+    const hourlyCapReached =
+      hourlyCeiling > 0 &&
+      (await countRecentAutoReplies(db, accountId)) >= hourlyCeiling
+    if (hourlyCapReached) {
+      console.warn(
+        `[ai auto-reply] account ${accountId} reached ${hourlyCeiling} AI replies in the last hour — handing off instead of calling the model.`,
+      )
+    }
     const capReached =
-      !owned && (conv.ai_reply_count ?? 0) >= config.autoReplyMaxPerConversation
+      hourlyCapReached ||
+      (!owned && (conv.ai_reply_count ?? 0) >= config.autoReplyMaxPerConversation)
 
     const messages = args.nonText
       ? []
@@ -433,6 +444,22 @@ interface OutboundRow {
 }
 
 /** The most recent message we or a human sent on this thread (null if none / on error). */
+async function countRecentAutoReplies(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+): Promise<number> {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const { count, error } = await db
+    .from('ai_usage_log')
+    .select('id', { count: 'exact', head: true })
+    .eq('account_id', accountId)
+    .eq('mode', 'auto_reply')
+    .gte('created_at', since)
+  // Fail open: a broken counter must never silence the assistant.
+  if (error) return 0
+  return count ?? 0
+}
+
 async function latestOutbound(
   db: ReturnType<typeof supabaseAdmin>,
   conversationId: string,
